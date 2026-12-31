@@ -261,6 +261,19 @@ class RelayTest(unittest.TestCase):
         run("npm run lint")
         self.assertEqual(self.fire("Stop"), {})
 
+    def test_verification_status(self):
+        state = {
+            "sessions": {
+                "a": {
+                    "outcomes": {"one": "test failed", "two": "test completed"},
+                    "stale": {"two": "test completed"},
+                }
+            }
+        }
+        self.assertIn("2 checks", r.verification_status(state))
+        self.assertIn("1 stale", r.verification_status(state))
+        self.assertIn("1 failed", r.verification_status(state))
+
     def test_outside(self):
         self.assertEqual(
             r.hook(

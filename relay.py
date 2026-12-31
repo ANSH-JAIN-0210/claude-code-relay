@@ -440,6 +440,11 @@ def handle(root, state, e, route=False):
             stale = session.setdefault("stale", {})
             was_stale = stale.pop(command_id, None)
             if was_stale and stale:
+                if event == "PostToolUseFailure":
+                    out["additionalContext"] = (
+                        f"Relay: this rerun failed. Report the failure and rerun the {len(stale)} remaining stale checks before finishing."
+                    )
+                    return {"hookSpecificOutput": out}
                 out["additionalContext"] = (
                     f"Relay: remaining stale checks = {len(stale)}. Rerun each outstanding command separately before reporting completion."
                 )
@@ -701,13 +706,24 @@ def hook(token, e):
         return result
 
 
+def verification_status(state):
+    sessions = state.get("sessions", {})
+    if not sessions:
+        return "Waiting for checks"
+    session = next(reversed(sessions.values()))
+    outcomes = session.get("outcomes", {})
+    stale = session.get("stale", {})
+    failed = sum(value.endswith("failed") for value in outcomes.values())
+    return f"Latest turn    {len(outcomes)} checks    •    {len(stale)} stale    •    {failed} failed"
+
+
 def gui():
     import tkinter as tk
     from tkinter import filedialog, messagebox
 
     win = tk.Tk()
     win.title("Relay  /  Claude Code")
-    win.minsize(680, 575)
+    win.minsize(680, 620)
     win.configure(bg="#101923")
 
     def label(text, size=11, color="#c7d4de", **kw):
@@ -759,6 +775,7 @@ def gui():
                 + " "
                 + state.get("seen", "")
             )
+            verification.config(text=verification_status(state))
             stats.config(
                 text=f"Relay context   {state.get('used',0):,} / 2,400 est. tokens      •      Calls held   {state.get('held',0)}\nLast agent model requested   {state.get('route','None')}      •      Observed   {state.get('actual_model','pending')}"
             )
@@ -795,6 +812,7 @@ def gui():
     button(r, "Refresh", refresh)
     label("", 10, "#71e0c4", textvariable=path)
     status = label("No folder selected", 11, "white", height=3)
+    verification = label("Waiting for checks", 10, "#71e0c4")
     stats = label(
         "Select a project to view context and activity.", 10, "#71e0c4", height=2
     )
