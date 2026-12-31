@@ -6,6 +6,10 @@ Windows prototype for local Code sessions. Requires Python 3.12+ with Tk. No pip
 
 [Download the ZIP](https://github.com/ANSH-JAIN-0210/claude-code-relay/archive/refs/heads/main.zip) and extract it. Install [Python for Windows](https://www.python.org/downloads/windows/) with Tk and Python on PATH. Open Start Relay.cmd, select Demo and connect. Open Demo in Claude Desktop’s local Code tab. Ask Claude to explain cart.py and suggest a test. Refresh Relay to see the activity.
 
+## Quick start
+
+[Download the ZIP](https://github.com/ANSH-JAIN-0210/claude-code-relay/archive/refs/heads/main.zip) and extract it. Install [Python for Windows](https://www.python.org/downloads/windows/) with Tk and Python on PATH. Open Start Relay.cmd, select Demo and connect. Open Demo in Claude Desktop’s local Code tab. Ask Claude to explain cart.py and suggest a test. Refresh Relay to see the activity.
+
 ## Connect once per project
 
 1. Keep the Relay folder in a stable, trusted location outside your repositories. Double-click **Start Relay.cmd**.
@@ -15,13 +19,16 @@ Windows prototype for local Code sessions. Requires Python 3.12+ with Tk. No pip
 
 ## What changes
 
-- Relay adds seven command hooks to .claude/settings.local.json. It writes marked sections in CLAUDE.md, instructions.md and rules.md at connection, session start and turn completion. These files can appear in Git diffs. Keep your own text outside the markers. Review before committing.
+- Relay adds eight command hooks to .claude/settings.local.json. It writes marked sections in CLAUDE.md, instructions.md and rules.md at connection, session start and turn completion. These files can appear in Git diffs. Keep your own text outside the markers. Review before committing.
 - It detects root manifests and common checks. English prompt keywords select up to two topics per turn. The last 24 topic labels and 50 recognized edit extensions inform the summaries. Guidance comes from built-in templates. Relay never executes detected scripts.
 - Each prompt receives selected workflow and rule guidance. Custom text in instructions.md or rules.md is not automatically injected. This does not clear or resize Claude's conversation history.
 - Optional routing sets the project model to opusplan. Desktop's model picker, availability and policy can override it. For Agent calls without an explicit model, Relay requests Haiku for Explore, Opus for Plan and Sonnet for general-purpose. Other roles are unchanged. Claude may reject modified inputs in auto mode. Relay never auto-approves tools. Usage and costs depend on your account.
 - At prompt time, CPU at 90% or above, less than 3 GiB available RAM or less than 5 GiB free project disk triggers advice to work serially. After three busy readings within 90 seconds, or when three falling memory samples project less than 1 GiB free within 15 seconds, Relay declines new flagged background jobs. Under 1 GiB free RAM or disk, Relay denies new Agent/Task calls and flagged background Bash/PowerShell launches. Foreground commands remain available. It samples on events, never kills processes and does not enforce OS quotas.
 
 ## Memory and context
+
+Mention a project-relative filename in a prompt to recall the last editing turn's topics and check outcome. Relay keeps up to 200 hashed paths locally. The dashboard shows the last agent model reported by Claude when available. Main model changes are recorded separately. Reconnect existing projects once to upgrade hook registrations.
+
 
 Relay tracks completed turns, common extensions, and the last recognizable foreground check per topic. It distinguishes a completed tool call from a reported failure. Completion alone cannot establish test success. After two turns on a topic its history appears in instructions.md. Up to 16 recent session records are retained per project.
 

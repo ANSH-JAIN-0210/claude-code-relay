@@ -13,7 +13,8 @@ EVENTS = {
     "SessionStart": "",
     "UserPromptSubmit": "",
     "PreCompact": "",
-    "PostToolUse": "^(Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell)$",
+    "PostToolUse": "^(Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Agent)$",
+    "PostModelSwitch": "",
     "PostToolUseFailure": "^(Bash|PowerShell)$",
     "PreToolUse": "^(Agent|Task|Bash|PowerShell)$",
     "Stop": "",
@@ -254,9 +255,43 @@ def recall(topic, record):
     return line
 
 
+def file_key(root, name):
+    path = Path(name)
+    if path.is_absolute():
+        if not path.is_relative_to(root):
+            return None
+        path = path.relative_to(root)
+    if ".." in path.parts:
+        return None
+    return hashlib.sha256((key(root) + path.as_posix().casefold()).encode()).hexdigest()
+
+
+def file_recall(root, state, prompt):
+    history = state.get("files", {})
+    for name in re.findall(r"[\w./\\-]+\.\w+", prompt):
+        record = history.get(file_key(root, name))
+        if record:
+            return (
+                "Previously edited this file during "
+                + ", ".join(record["topics"])
+                + ". Last check in that turn: "
+                + record["check"]
+            )
+    return ""
+
+
 def remember(state, session):
     if not session.pop("active", False):
         return
+    history = state.setdefault("files", {})
+    for digest in session.get("files", []):
+        history.pop(digest, None)
+        history[digest] = {
+            "topics": session["topics"],
+            "check": session.get("check") or "none observed",
+        }
+    while len(history) > 200:
+        history.pop(next(iter(history)))
     for topic in session["topics"]:
         rec = state.setdefault("memory", {}).setdefault(
             topic, {"turns": 0, "types": []}
@@ -324,6 +359,14 @@ def handle(root, state, e, route=False):
     counts[event] = counts.get(event, 0) + 1
     state["event"] = event
     state["seen"] = time.strftime("%H:%M:%S")
+    if event == "PostModelSwitch":
+        state["main_model"] = str(e.get("to_model", ""))[:80]
+        return {}
+    if event == "PostToolUse" and e.get("tool_name") == "Agent":
+        response = e.get("tool_response")
+        if isinstance(response, dict) and response.get("resolvedModel"):
+            state["actual_model"] = str(response["resolvedModel"])[:80]
+        return {}
     if event == "PreCompact":
         return (
             "Preserve the user's goal, decisions and rationale, changed paths, outstanding errors, tests and next step. Drop redundant logs and superseded attempts. Current focus: "
@@ -353,6 +396,11 @@ def handle(root, state, e, route=False):
         ):
             state["edits"] = (state.get("edits", []) + [ext])[-50:]
             session["types"] = (session.get("types", []) + [ext])[-24:]
+            digest = file_key(
+                root, inp.get("file_path") or inp.get("notebook_path", "")
+            )
+            if digest:
+                session["files"] = (session.get("files", []) + [digest])[-50:]
         return {}
     if event == "Stop":
         remember(state, session)
@@ -395,7 +443,9 @@ def handle(root, state, e, route=False):
         topics = [
             a for a, (pattern, _) in AREAS.items() if re.search(pattern, prompt, re.I)
         ][:2]
-        session.update(active=True, topics=topics or ["General"], types=[], check="")
+        session.update(
+            active=True, topics=topics or ["General"], types=[], files=[], check=""
+        )
         state["recent"] = (state.get("recent", []) + topics)[-24:]
         state["focus"] = ", ".join(topics) or "General"
         _, guide, rules = describe(root, state)
@@ -406,6 +456,7 @@ def handle(root, state, e, route=False):
                 + info
                 + ". Work serially and avoid background jobs."
             )
+        parts.append(file_recall(root, state, prompt))
         parts.extend(AREAS[a][1] for a in topics)
         for topic in session["topics"]:
             rec = state.get("memory", {}).get(topic)
@@ -461,7 +512,8 @@ def configure(root, plan=False, remove=False):
         for event, matcher in EVENTS.items():
             rows = hooks.setdefault(event, [])
             if meta.get("cmd"):
-                rows[:] = [row for row in rows if row != entry(meta["cmd"], matcher)]
+                previous = entry(meta["cmd"], matcher)
+                rows[:] = [row for row in rows if row.get("hooks") != previous["hooks"]]
             if not remove:
                 rows.append(entry(command(root), matcher))
             if not rows:
@@ -592,7 +644,7 @@ def gui():
                 + state.get("seen", "")
             )
             stats.config(
-                text=f"Relay context   {state.get('used',0):,} / 2,400 est. tokens      •      Calls held   {state.get('held',0)}\nLast agent model requested   {state.get('route','None')}      •      Topics learned   {len(state.get('memory',{}))}"
+                text=f"Relay context   {state.get('used',0):,} / 2,400 est. tokens      •      Calls held   {state.get('held',0)}\nLast agent model requested   {state.get('route','None')}      •      Observed   {state.get('actual_model','pending')}"
             )
         except Exception as ex:
             if not live:

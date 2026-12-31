@@ -173,6 +173,28 @@ class RelayTest(unittest.TestCase):
             self.assertEqual(result, "falling")
             self.assertEqual(r.pressure(state, "normal", "4.0 GB RAM"), "normal")
 
+    def test_file_recall_and_model(self):
+        self.fire("UserPromptSubmit", prompt="fix a bug")
+        self.fire(
+            "PostToolUse",
+            tool_name="Edit",
+            tool_input={"file_path": str(self.root / "private.py")},
+        )
+        self.fire(
+            "PostToolUseFailure", tool_name="Bash", tool_input={"command": "pytest"}
+        )
+        self.fire("Stop")
+        self.fire(
+            "PostToolUse", tool_name="Agent", tool_response={"resolvedModel": "haiku"}
+        )
+        ctx = self.fire(
+            "UserPromptSubmit", session_id="later", prompt="review private.py"
+        )
+        self.assertIn("pytest failed", ctx["additionalContext"])
+        state = r.read(r.HOME / r.key(self.root) / "state.json")
+        self.assertNotIn("private.py", state)
+        self.assertEqual(json.loads(state)["actual_model"], "haiku")
+
     def test_outside(self):
         self.assertEqual(
             r.hook(
