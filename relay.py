@@ -423,6 +423,16 @@ def handle(root, state, e, route=False):
         if isinstance(response, dict) and response.get("resolvedModel"):
             state["actual_model"] = str(response["resolvedModel"])[:80]
         return {}
+    if (
+        event == "PreToolUse"
+        and session.get("active")
+        and session.get("correcting_report")
+    ):
+        out.update(
+            permissionDecision="deny",
+            permissionDecisionReason="Relay: finish the report from existing results. No further commands or agents are needed.",
+        )
+        return {"hookSpecificOutput": out}
     if event == "PreCompact":
         return (
             "Preserve the user's goal, decisions and rationale, changed paths, outstanding errors, tests and next step. Drop redundant logs and superseded attempts. Current focus: "
@@ -544,17 +554,21 @@ def handle(root, state, e, route=False):
             session.get("active")
             and message
             and not e.get("stop_hook_active")
-            and not session.get("retry")
+            and not session.get("correcting_report")
         ):
             missing = omitted_failures(session, message)
             if missing:
-                session["retry"] = True
+                session["correcting_report"] = True
                 return {
                     "decision": "block",
                     "reason": "Relay: your report omitted a failed check or its diagnostic. Include each failed check and its original error from the tool results, including "
                     + ", ".join(missing)
                     + ". Do not rerun commands or edit files.",
                 }
+        if session.pop("correcting_report", False):
+            session["report_corrected"] = bool(message) and not omitted_failures(
+                session, message
+            )
         remember(state, session)
         sync(root, state)
         return {}
@@ -604,6 +618,8 @@ def handle(root, state, e, route=False):
             files=[],
             check="",
             retry=False,
+            correcting_report=False,
+            report_corrected=False,
             retried={},
             failures={},
             stale={},

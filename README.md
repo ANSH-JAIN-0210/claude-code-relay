@@ -29,7 +29,7 @@ Windows prototype for local Code sessions. Requires Python 3.12+ with Tk. No pip
 
 After a tracked edit, Relay asks Claude to repeat a failed foreground check or a check invalidated by a later edit. A Stop hook gives Claude one more opportunity to verify if it tries to finish early. Claude uses normal tool permissions. Relay limits its intervention to one retry cycle per turn. Persistent failures should be reported. Desktop may display an initial response before the Stop hook runs. Supported checks include common Node scripts, pytest, Python unittest, Cargo and Go checks. Relay cannot guarantee that Claude follows an instruction or that a command covers the changed code.
 
-For individual Python unittest targets, Relay can request one report correction if Claude omits a failing test name or a recognized integer assertion mismatch. This uses the final message and error fields when supplied by Claude. Recent session records may contain test identifiers and numeric mismatch values. The correction does not execute commands.
+For individual Python unittest targets, Relay can request one report correction if Claude omits a failing test name or a recognized integer assertion mismatch. This uses the final message and error fields when supplied by Claude. Recent session records may contain test identifiers and numeric mismatch values. During report correction Relay denies new shell and agent calls through its existing PreToolUse hooks. It records whether the corrected message included the recognized diagnostics.
 
 ## Verification across turns
 

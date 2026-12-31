@@ -296,7 +296,28 @@ class RelayTest(unittest.TestCase):
         )
         self.assertEqual(result["decision"], "block")
         self.assertIn("test_empty", result["reason"])
-        self.assertEqual(self.fire("Stop", stop_hook_active=True), {})
+        attempt = self.fire(
+            "PreToolUse",
+            tool_name="Bash",
+            tool_input={"command": "python -m unittest test_empty"},
+        )
+        self.assertEqual(attempt["permissionDecision"], "deny")
+        self.assertEqual(
+            self.fire(
+                "Stop",
+                stop_hook_active=True,
+                last_assistant_message="test_total 5 != 6, test_empty 0 != 9",
+            ),
+            {},
+        )
+        self.assertEqual(
+            self.fire(
+                "PreToolUse",
+                tool_name="Bash",
+                tool_input={"command": "python -m unittest test_empty"},
+            ),
+            {},
+        )
 
     def test_verification_status(self):
         state = {
