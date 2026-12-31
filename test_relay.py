@@ -247,12 +247,14 @@ class RelayTest(unittest.TestCase):
         self.fire("UserPromptSubmit", prompt="fix cart.py")
 
         def run(cmd):
-            self.fire("PostToolUse", tool_name="Bash", tool_input={"command": cmd})
+            return self.fire(
+                "PostToolUse", tool_name="Bash", tool_input={"command": cmd}
+            )
 
         run("pytest")
         run("npm run lint")
         self.fire("PostToolUse", tool_name="Edit", tool_input={"file_path": "cart.py"})
-        run("pytest")
+        self.assertIn("remaining stale checks = 1", run("pytest")["additionalContext"])
         result = self.fire("Stop")
         self.assertIn("lint completed", result["reason"])
         self.assertNotIn("pytest", result["reason"])

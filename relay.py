@@ -437,7 +437,13 @@ def handle(root, state, e, route=False):
             ):
                 session.setdefault("retried", {})[command_id] = True
             outcomes[command_id] = session["check"]
-            session.setdefault("stale", {}).pop(command_id, None)
+            stale = session.setdefault("stale", {})
+            was_stale = stale.pop(command_id, None)
+            if was_stale and stale:
+                out["additionalContext"] = (
+                    f"Relay: remaining stale checks = {len(stale)}. Rerun each outstanding command separately before reporting completion."
+                )
+                return {"hookSpecificOutput": out}
             if command_id in session.get("retried", {}):
                 state["retry_result"] = session["check"]
             elif event == "PostToolUseFailure" and session.get("edited"):
@@ -467,7 +473,7 @@ def handle(root, state, e, route=False):
                 session.setdefault("stale", {}).update(session.get("outcomes", {}))
                 if session["stale"]:
                     out["additionalContext"] = (
-                        "Relay: this edit invalidated earlier checks. After your final edit, rerun the affected checks once before responding."
+                        f"Relay: Checks invalidated by this edit = {len(session['stale'])}. After your final edit, rerun each exact command separately before responding."
                     )
                     return {"hookSpecificOutput": out}
         return {}
@@ -492,7 +498,7 @@ def handle(root, state, e, route=False):
             state["retry_result"] = "requested"
             return {
                 "decision": "block",
-                "reason": "Relay verification: rerun the exact foreground checks from this turn once using normal permissions. Failed or stale: "
+                "reason": f"Relay verification: remaining stale checks = {len(session.get('stale', {}))}. Rerun each outstanding foreground command once using normal permissions. Failed or stale: "
                 + ", ".join(sorted(pending))
                 + ". Do not edit further. Report the actual outcomes or any permission blocker. Do not retry again.",
             }

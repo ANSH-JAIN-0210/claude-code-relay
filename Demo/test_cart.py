@@ -4,3 +4,6 @@ from cart import total
 class CartTest(unittest.TestCase):
     def test_total(self):
         self.assertEqual(total([2, 3]), 5)
+
+    def test_empty(self):
+        self.assertEqual(total([]), 0)
