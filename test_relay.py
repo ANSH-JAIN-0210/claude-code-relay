@@ -243,6 +243,22 @@ class RelayTest(unittest.TestCase):
             )
             self.assertEqual(self.fire("Stop"), {})
 
+    def test_independent_checks(self):
+        self.fire("UserPromptSubmit", prompt="fix cart.py")
+
+        def run(cmd):
+            self.fire("PostToolUse", tool_name="Bash", tool_input={"command": cmd})
+
+        run("pytest")
+        run("npm run lint")
+        self.fire("PostToolUse", tool_name="Edit", tool_input={"file_path": "cart.py"})
+        run("pytest")
+        result = self.fire("Stop")
+        self.assertIn("lint completed", result["reason"])
+        self.assertNotIn("pytest", result["reason"])
+        run("npm run lint")
+        self.assertEqual(self.fire("Stop"), {})
+
     def test_outside(self):
         self.assertEqual(
             r.hook(

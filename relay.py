@@ -312,7 +312,9 @@ def remember(state, session):
         previous = history.pop(digest, {})
         pending = previous.get("pending", {})
         for command_id, outcome in session.get("outcomes", {}).items():
-            if outcome.endswith("failed"):
+            if command_id in session.get("stale", {}):
+                pending[command_id] = outcome + " before a later edit"
+            elif outcome.endswith("failed"):
                 pending[command_id] = outcome
             else:
                 pending.pop(command_id, None)
@@ -433,10 +435,10 @@ def handle(root, state, e, route=False):
                 outcomes[command_id].endswith("failed")
                 or command_id in session.get("stale", {})
             ):
-                session["retry"] = True
+                session.setdefault("retried", {})[command_id] = True
             outcomes[command_id] = session["check"]
             session.setdefault("stale", {}).pop(command_id, None)
-            if session.get("retry"):
+            if command_id in session.get("retried", {}):
                 state["retry_result"] = session["check"]
             elif event == "PostToolUseFailure" and session.get("edited"):
                 out["additionalContext"] = (
@@ -463,17 +465,22 @@ def handle(root, state, e, route=False):
                 )
                 session["check"] = ""
                 session.setdefault("stale", {}).update(session.get("outcomes", {}))
-                if session["stale"] and not session.get("retry"):
+                if session["stale"]:
                     out["additionalContext"] = (
                         "Relay: this edit invalidated earlier checks. After your final edit, rerun the affected checks once before responding."
                     )
                     return {"hookSpecificOutput": out}
         return {}
     if event == "Stop":
-        pending = set(session.get("stale", {}).values())
-        pending.update(
-            v for v in session.get("outcomes", {}).values() if v.endswith("failed")
-        )
+        pending = {
+            outcome
+            for command_id, outcome in session.get("outcomes", {}).items()
+            if command_id in session.get("stale", {})
+            or (
+                outcome.endswith("failed")
+                and command_id not in session.get("retried", {})
+            )
+        }
         if (
             session.get("active")
             and session.get("edited")
@@ -538,6 +545,7 @@ def handle(root, state, e, route=False):
             files=[],
             check="",
             retry=False,
+            retried={},
             stale={},
             outcomes={},
             snapshots={},
