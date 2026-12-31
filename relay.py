@@ -271,6 +271,19 @@ def file_recall(root, state, prompt):
     for name in re.findall(r"[\w./\\-]+\.\w+", prompt):
         record = history.get(file_key(root, name))
         if record:
+            pending = record.get("pending", {})
+            if pending:
+                return (
+                    "Unresolved checks for this file: "
+                    + ", ".join(sorted(set(pending.values())))
+                    + ". Verify before reporting completion."
+                )
+            if record.get("check") == "none observed":
+                return "No check observed after the last edit. Verify this file before reporting completion."
+            if record.get("snapshot") and record["snapshot"] != fingerprint(
+                root / name
+            ):
+                return "This file changed since the last observed check. Reverify the current version."
             return (
                 "Previously edited this file during "
                 + ", ".join(record["topics"])
@@ -280,15 +293,38 @@ def file_recall(root, state, prompt):
     return ""
 
 
+def fingerprint(path):
+    try:
+        if path.is_file() and path.stat().st_size <= 2_000_000:
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        pass
+    return None
+
+
 def remember(state, session):
     if not session.pop("active", False):
         return
     history = state.setdefault("files", {})
-    for digest in session.get("files", []):
-        history.pop(digest, None)
+    for digest in dict.fromkeys(session.get("files", [])):
+        if digest not in session.get("edited", []) and not session.get("outcomes"):
+            continue
+        previous = history.pop(digest, {})
+        pending = previous.get("pending", {})
+        for command_id, outcome in session.get("outcomes", {}).items():
+            if outcome.endswith("failed"):
+                pending[command_id] = outcome
+            else:
+                pending.pop(command_id, None)
         history[digest] = {
             "topics": session["topics"],
             "check": session.get("check") or "none observed",
+            "pending": dict(list(pending.items())[-12:]),
+            "snapshot": (
+                session.get("snapshots", {}).get(digest)
+                if session.get("check")
+                else None
+            ),
         }
     while len(history) > 200:
         history.pop(next(iter(history)))
@@ -373,6 +409,10 @@ def handle(root, state, e, route=False):
             + ", ".join(session.get("topics", ["General"]))
             + ". Latest check: "
             + session.get("check", "unknown")
+            + ". Outstanding failures: "
+            + ", ".join(
+                v for v in session.get("outcomes", {}).values() if v.endswith("failed")
+            )
         )
     if event in ("PostToolUse", "PostToolUseFailure") and e.get("tool_name") in (
         "Bash",
@@ -387,6 +427,8 @@ def handle(root, state, e, route=False):
             session["check"] = next(x for x in found.groups() if x) + (
                 " failed" if event == "PostToolUseFailure" else " completed"
             )
+            command_id = hashlib.sha256(cmd.encode()).hexdigest()
+            session.setdefault("outcomes", {})[command_id] = session["check"]
         return {}
     if event == "PostToolUse":
         ext = Path(inp.get("file_path") or inp.get("notebook_path", "")).suffix.lower()
@@ -401,6 +443,11 @@ def handle(root, state, e, route=False):
             )
             if digest:
                 session["files"] = (session.get("files", []) + [digest])[-50:]
+                session.setdefault("edited", []).append(digest)
+                session.setdefault("snapshots", {})[digest] = fingerprint(
+                    root / (inp.get("file_path") or inp.get("notebook_path"))
+                )
+                session["check"] = ""
         return {}
     if event == "Stop":
         remember(state, session)
@@ -443,9 +490,23 @@ def handle(root, state, e, route=False):
         topics = [
             a for a, (pattern, _) in AREAS.items() if re.search(pattern, prompt, re.I)
         ][:2]
+        if session.get("active"):
+            remember(state, session)
         session.update(
-            active=True, topics=topics or ["General"], types=[], files=[], check=""
+            active=True,
+            topics=topics or ["General"],
+            types=[],
+            files=[],
+            check="",
+            outcomes={},
+            snapshots={},
+            edited=[],
         )
+        for name in re.findall(r"[\w./\\-]+\.\w+", prompt):
+            digest = file_key(root, name)
+            if digest in state.get("files", {}):
+                session["files"].append(digest)
+                session["snapshots"][digest] = fingerprint(root / name)
         state["recent"] = (state.get("recent", []) + topics)[-24:]
         state["focus"] = ", ".join(topics) or "General"
         _, guide, rules = describe(root, state)

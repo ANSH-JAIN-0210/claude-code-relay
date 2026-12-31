@@ -195,6 +195,30 @@ class RelayTest(unittest.TestCase):
         self.assertNotIn("private.py", state)
         self.assertEqual(json.loads(state)["actual_model"], "haiku")
 
+    def test_verification_recovery(self):
+        path = self.root / "cart.py"
+        path.write_text("x = 1")
+        self.fire("UserPromptSubmit", prompt="fix cart.py")
+        self.fire("PostToolUse", tool_input={"file_path": str(path)})
+        self.fire(
+            "PostToolUseFailure", tool_name="Bash", tool_input={"command": "pytest"}
+        )
+        self.fire(
+            "PostToolUse", tool_name="Bash", tool_input={"command": "npm run lint"}
+        )
+        self.fire("Stop")
+
+        def recall():
+            return self.fire("UserPromptSubmit", prompt="review cart.py")[
+                "additionalContext"
+            ]
+
+        self.assertIn("pytest failed", recall())
+        self.fire("PostToolUse", tool_name="Bash", tool_input={"command": "pytest"})
+        self.fire("Stop")
+        path.write_text("x = 2")
+        self.assertIn("changed since", recall())
+
     def test_outside(self):
         self.assertEqual(
             r.hook(

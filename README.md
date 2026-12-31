@@ -25,6 +25,10 @@ Windows prototype for local Code sessions. Requires Python 3.12+ with Tk. No pip
 - Optional routing sets the project model to opusplan. Desktop's model picker, availability and policy can override it. For Agent calls without an explicit model, Relay requests Haiku for Explore, Opus for Plan and Sonnet for general-purpose. Other roles are unchanged. Claude may reject modified inputs in auto mode. Relay never auto-approves tools. Usage and costs depend on your account.
 - At prompt time, CPU at 90% or above, less than 3 GiB available RAM or less than 5 GiB free project disk triggers advice to work serially. After three busy readings within 90 seconds, or when three falling memory samples project less than 1 GiB free within 15 seconds, Relay declines new flagged background jobs. Under 1 GiB free RAM or disk, Relay denies new Agent/Task calls and flagged background Bash/PowerShell launches. Foreground commands remain available. It samples on events, never kills processes and does not enforce OS quotas.
 
+## Verification across turns
+
+Relay remembers failed checks for edited files. A later lint run cannot clear a failed test. Repeat the same foreground command in a turn mentioning the file to clear its failure when Claude reports completion. Relay also compares a local hash of the file against its recorded version to flag later edits. This is a heuristic for files up to 2 MB. It cannot establish test coverage or detect changes in dependencies. No command text or file contents are retained.
+
 ## Memory and context
 
 Mention a project-relative filename in a prompt to recall the last editing turn's topics and check outcome. Relay keeps up to 200 hashed paths locally. The dashboard shows the last agent model reported by Claude when available. Main model changes are recorded separately. Reconnect existing projects once to upgrade hook registrations.
