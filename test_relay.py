@@ -261,6 +261,26 @@ class RelayTest(unittest.TestCase):
         run("npm run lint")
         self.assertEqual(self.fire("Stop"), {})
 
+    def test_failed_partial_rerun(self):
+        self.fire("UserPromptSubmit", prompt="fix cart.py")
+
+        def run(name, event="PostToolUse"):
+            return self.fire(
+                event,
+                tool_name="Bash",
+                tool_input={"command": "python -m unittest " + name},
+            )
+
+        run("test_total")
+        run("test_empty")
+        self.fire("PostToolUse", tool_name="Edit", tool_input={"file_path": "cart.py"})
+        first = run("test_total", "PostToolUseFailure")
+        self.assertIn("rerun failed", first["additionalContext"])
+        self.assertIn("1 remaining", first["additionalContext"])
+        last = run("test_empty")
+        self.assertIn("Failed checks: 1", last["additionalContext"])
+        self.assertEqual(self.fire("Stop"), {})
+
     def test_verification_status(self):
         state = {
             "sessions": {

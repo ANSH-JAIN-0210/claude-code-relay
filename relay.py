@@ -449,6 +449,15 @@ def handle(root, state, e, route=False):
                     f"Relay: remaining stale checks = {len(stale)}. Rerun each outstanding command separately before reporting completion."
                 )
                 return {"hookSpecificOutput": out}
+            if was_stale and any(
+                value.endswith("failed") for value in outcomes.values()
+            ):
+                failed = sum(value.endswith("failed") for value in outcomes.values())
+                out["additionalContext"] = (
+                    f"Relay: all stale checks have been rerun. Failed checks: {failed}. "
+                    "Name each failed check and its error in the final response. Distinguish successful checks from failures."
+                )
+                return {"hookSpecificOutput": out}
             if command_id in session.get("retried", {}):
                 state["retry_result"] = session["check"]
             elif event == "PostToolUseFailure" and session.get("edited"):
