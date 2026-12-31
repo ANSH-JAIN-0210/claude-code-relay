@@ -7,3 +7,6 @@ class CartTest(unittest.TestCase):
 
     def test_empty(self):
         self.assertEqual(total([]), 0)
+
+    def test_negative(self):
+        self.assertEqual(total([-4, 1]), -3)

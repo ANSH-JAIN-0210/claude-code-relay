@@ -383,6 +383,24 @@ def pressure(state, level, info):
     return level
 
 
+def failure_details(cmd, event):
+    """Retain only a test identifier and a narrowly scoped diagnostic."""
+    match = re.fullmatch(r"python -m unittest ([A-Za-z_][\w.]{0,120})", cmd)
+    name = match[1].split(".")[-1] if match else ""
+    error = str(event.get("error", ""))[:16000]
+    assertion = re.search(r"AssertionError: (-?\d{1,12} != -?\d{1,12})\b", error)
+    return {"name": name, "error": assertion[1] if assertion else ""}
+
+
+def omitted_failures(session, message):
+    missing = []
+    for detail in session.get("failures", {}).values():
+        name, error = detail["name"], detail["error"]
+        if name and (name not in message or (error and error not in message)):
+            missing.append(name)
+    return missing
+
+
 def handle(root, state, e, route=False):
     event = e["hook_event_name"]
     inp = e.get("tool_input", {})
@@ -430,6 +448,11 @@ def handle(root, state, e, route=False):
                 " failed" if event == "PostToolUseFailure" else " completed"
             )
             command_id = hashlib.sha256(cmd.encode()).hexdigest()
+            failures = session.setdefault("failures", {})
+            if event == "PostToolUseFailure":
+                failures[command_id] = failure_details(cmd, e)
+            else:
+                failures.pop(command_id, None)
             outcomes = session.setdefault("outcomes", {})
             if command_id in outcomes and (
                 outcomes[command_id].endswith("failed")
@@ -516,6 +539,22 @@ def handle(root, state, e, route=False):
                 + ", ".join(sorted(pending))
                 + ". Do not edit further. Report the actual outcomes or any permission blocker. Do not retry again.",
             }
+        message = e.get("last_assistant_message")
+        if (
+            session.get("active")
+            and message
+            and not e.get("stop_hook_active")
+            and not session.get("retry")
+        ):
+            missing = omitted_failures(session, message)
+            if missing:
+                session["retry"] = True
+                return {
+                    "decision": "block",
+                    "reason": "Relay: your report omitted a failed check or its diagnostic. Include each failed check and its original error from the tool results, including "
+                    + ", ".join(missing)
+                    + ". Do not rerun commands or edit files.",
+                }
         remember(state, session)
         sync(root, state)
         return {}
@@ -566,6 +605,7 @@ def handle(root, state, e, route=False):
             check="",
             retry=False,
             retried={},
+            failures={},
             stale={},
             outcomes={},
             snapshots={},

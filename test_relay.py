@@ -281,6 +281,23 @@ class RelayTest(unittest.TestCase):
         self.assertIn("Failed checks: 1", last["additionalContext"])
         self.assertEqual(self.fire("Stop"), {})
 
+    def test_omitted_diagnostic(self):
+        self.fire("UserPromptSubmit", prompt="check totals")
+        for name, error in [("test_total", "5 != 6"), ("test_empty", "0 != 9")]:
+            self.fire(
+                "PostToolUseFailure",
+                tool_name="Bash",
+                tool_input={"command": "python -m unittest " + name},
+                error="AssertionError: " + error,
+            )
+        result = self.fire(
+            "Stop",
+            last_assistant_message="test_total failed with 5 != 6. test_empty failed.",
+        )
+        self.assertEqual(result["decision"], "block")
+        self.assertIn("test_empty", result["reason"])
+        self.assertEqual(self.fire("Stop", stop_hook_active=True), {})
+
     def test_verification_status(self):
         state = {
             "sessions": {
