@@ -420,7 +420,7 @@ def handle(root, state, e, route=False):
     ):
         cmd = inp.get("command", "").strip()
         found = re.fullmatch(
-            r"(?:(?:npm|pnpm|yarn|bun)(?: run)? (test|lint|typecheck|build)|(?:python -m )?(pytest)|(?:cargo|go) (test|build|check))(?: [\w./= -]+)?",
+            r"(?:(?:npm|pnpm|yarn|bun)(?: run)? (test|lint|typecheck|build)|(?:python -m )?(pytest)|python -m (unittest)|(?:cargo|go) (test|build|check))(?: [\w./= -]+)?",
             cmd,
         )
         if found and not inp.get("run_in_background"):
@@ -428,7 +428,21 @@ def handle(root, state, e, route=False):
                 " failed" if event == "PostToolUseFailure" else " completed"
             )
             command_id = hashlib.sha256(cmd.encode()).hexdigest()
-            session.setdefault("outcomes", {})[command_id] = session["check"]
+            outcomes = session.setdefault("outcomes", {})
+            if command_id in outcomes and (
+                outcomes[command_id].endswith("failed")
+                or command_id in session.get("stale", {})
+            ):
+                session["retry"] = True
+            outcomes[command_id] = session["check"]
+            session.setdefault("stale", {}).pop(command_id, None)
+            if session.get("retry"):
+                state["retry_result"] = session["check"]
+            elif event == "PostToolUseFailure" and session.get("edited"):
+                out["additionalContext"] = (
+                    "Relay: a check failed after an edit. Rerun this exact check once before your final response, using normal permissions. Report any remaining failure."
+                )
+                return {"hookSpecificOutput": out}
         return {}
     if event == "PostToolUse":
         ext = Path(inp.get("file_path") or inp.get("notebook_path", "")).suffix.lower()
@@ -448,8 +462,33 @@ def handle(root, state, e, route=False):
                     root / (inp.get("file_path") or inp.get("notebook_path"))
                 )
                 session["check"] = ""
+                session.setdefault("stale", {}).update(session.get("outcomes", {}))
+                if session["stale"] and not session.get("retry"):
+                    out["additionalContext"] = (
+                        "Relay: this edit invalidated earlier checks. After your final edit, rerun the affected checks once before responding."
+                    )
+                    return {"hookSpecificOutput": out}
         return {}
     if event == "Stop":
+        pending = set(session.get("stale", {}).values())
+        pending.update(
+            v for v in session.get("outcomes", {}).values() if v.endswith("failed")
+        )
+        if (
+            session.get("active")
+            and session.get("edited")
+            and pending
+            and not session.get("retry")
+            and not e.get("stop_hook_active")
+        ):
+            session["retry"] = True
+            state["retry_result"] = "requested"
+            return {
+                "decision": "block",
+                "reason": "Relay verification: rerun the exact foreground checks from this turn once using normal permissions. Failed or stale: "
+                + ", ".join(sorted(pending))
+                + ". Do not edit further. Report the actual outcomes or any permission blocker. Do not retry again.",
+            }
         remember(state, session)
         sync(root, state)
         return {}
@@ -498,6 +537,8 @@ def handle(root, state, e, route=False):
             types=[],
             files=[],
             check="",
+            retry=False,
+            stale={},
             outcomes={},
             snapshots={},
             edited=[],

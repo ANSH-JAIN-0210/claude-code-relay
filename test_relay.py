@@ -46,7 +46,7 @@ class RelayTest(unittest.TestCase):
         )
         output = json.loads(result.stdout)
         self.assertNotIn("systemMessage", output)
-        return output.get("hookSpecificOutput", {})
+        return output.get("hookSpecificOutput", output)
 
     def test_full_session(self):
         self.assertIn("React", self.fire("SessionStart")["additionalContext"])
@@ -138,6 +138,7 @@ class RelayTest(unittest.TestCase):
         )
         self.assertIn("test failed", event("PreCompact"))
         event("Stop")
+        event("Stop", stop_hook_active=True)
         event("Stop", "second")
         self.assertEqual(state["memory"]["API"]["types"], [])
         restored = json.loads(json.dumps(state))
@@ -184,6 +185,7 @@ class RelayTest(unittest.TestCase):
             "PostToolUseFailure", tool_name="Bash", tool_input={"command": "pytest"}
         )
         self.fire("Stop")
+        self.fire("Stop", stop_hook_active=True)
         self.fire(
             "PostToolUse", tool_name="Agent", tool_response={"resolvedModel": "haiku"}
         )
@@ -207,6 +209,7 @@ class RelayTest(unittest.TestCase):
             "PostToolUse", tool_name="Bash", tool_input={"command": "npm run lint"}
         )
         self.fire("Stop")
+        self.fire("Stop", stop_hook_active=True)
 
         def recall():
             return self.fire("UserPromptSubmit", prompt="review cart.py")[
@@ -218,6 +221,27 @@ class RelayTest(unittest.TestCase):
         self.fire("Stop")
         path.write_text("x = 2")
         self.assertIn("changed since", recall())
+
+    def test_retry_once(self):
+        for event in ("PostToolUseFailure", "PostToolUse"):
+            self.fire("UserPromptSubmit", prompt="fix cart.py")
+            self.fire(
+                "PostToolUse", tool_name="Edit", tool_input={"file_path": "cart.py"}
+            )
+            self.fire(
+                event, tool_name="Bash", tool_input={"command": "python -m unittest"}
+            )
+            if event == "PostToolUse":
+                self.fire(
+                    "PostToolUse", tool_name="Edit", tool_input={"file_path": "cart.py"}
+                )
+            self.assertEqual(self.fire("Stop")["decision"], "block")
+            self.fire(
+                "PostToolUseFailure",
+                tool_name="Bash",
+                tool_input={"command": "python -m unittest"},
+            )
+            self.assertEqual(self.fire("Stop"), {})
 
     def test_outside(self):
         self.assertEqual(
