@@ -319,6 +319,35 @@ class RelayTest(unittest.TestCase):
             {},
         )
 
+    def test_agent_after_correction(self):
+        state = {}
+
+        def event(name, **fields):
+            return r.handle(
+                self.root, state, dict(hook_event_name=name, **fields), True
+            )
+
+        with patch.object(r, "resources", return_value=("normal", "info")):
+            event("UserPromptSubmit", prompt="test")
+            event(
+                "PostToolUseFailure",
+                tool_name="Bash",
+                tool_input={"command": "python -m unittest test_total"},
+            )
+            event("Stop", last_assistant_message="failed")
+            agent = dict(tool_name="Agent", tool_input={"subagent_type": "Explore"})
+            denied = event("PreToolUse", **agent)["hookSpecificOutput"]
+            self.assertEqual(denied["permissionDecision"], "deny")
+            self.assertEqual(state["correction_blocks"], 1)
+            event(
+                "Stop",
+                stop_hook_active=True,
+                last_assistant_message="test_total failed",
+            )
+            allowed = event("PreToolUse", **agent)["hookSpecificOutput"]
+            self.assertEqual(allowed["updatedInput"]["model"], "haiku")
+            self.assertNotIn("permissionDecision", allowed)
+
     def test_verification_status(self):
         state = {
             "sessions": {

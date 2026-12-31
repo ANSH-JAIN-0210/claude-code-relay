@@ -428,6 +428,7 @@ def handle(root, state, e, route=False):
         and session.get("active")
         and session.get("correcting_report")
     ):
+        state["correction_blocks"] = state.get("correction_blocks", 0) + 1
         out.update(
             permissionDecision="deny",
             permissionDecisionReason="Relay: finish the report from existing results. No further commands or agents are needed.",
@@ -842,7 +843,7 @@ def gui():
             )
             verification.config(text=verification_status(state))
             stats.config(
-                text=f"Relay context   {state.get('used',0):,} / 2,400 est. tokens      •      Calls held   {state.get('held',0)}\nLast agent model requested   {state.get('route','None')}      •      Observed   {state.get('actual_model','pending')}"
+                text=f"Relay context   {state.get('used',0):,} / 2,400 est. tokens      •      Resource blocks   {state.get('held',0)}    •    Report blocks   {state.get('correction_blocks',0)}\nLast agent model requested   {state.get('route','None')}      •      Observed   {state.get('actual_model','pending')}"
             )
         except Exception as ex:
             if not live:
